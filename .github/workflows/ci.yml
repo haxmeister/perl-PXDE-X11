@@ -32,3 +32,8 @@ jobs:
           make test
           prove -b xt/worker-stress.t
           sh maint/test-dist.sh
+      - name: Valgrind parent and worker
+        if: matrix.perl == '5.40'
+        run: |
+          sudo apt-get install -y valgrind
+          sh maint/test-memory.sh

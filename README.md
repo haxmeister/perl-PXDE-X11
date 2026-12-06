@@ -99,6 +99,16 @@ The stress test exercises repeated worker startup/shutdown, request IDs,
 live changes, reference lifetimes, descriptor counts and loop resources.
 Increase PXDE_X11_STRESS_CYCLES or PXDE_X11_STRESS_REQUESTS for longer runs.
 RSS samples are supplementary, not proof of memory safety.
+With Valgrind installed, run the following after make:
+
+```sh
+sh maint/test-memory.sh
+```
+
+This instruments the parent and its Perl workers, with no project-specific
+suppressions. Xvfb is not instrumented. Definite and indirect leaks and
+invalid memory accesses fail the check. The default Valgrind workload is
+smaller than the ordinary stress run.
 
 ## Design and documentation
 

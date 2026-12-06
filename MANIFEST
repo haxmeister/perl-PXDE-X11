@@ -18,3 +18,4 @@ MANIFEST.SKIP
 t/PXDETestServer.pm
 xt/worker-stress.t
 maint/test-dist.sh
+maint/test-memory.sh
