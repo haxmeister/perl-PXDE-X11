@@ -1,0 +1,26 @@
+name: CI
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  monitor:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shogo82148/actions-setup-perl@v1
+        with:
+          perl-version: '5.40'
+      - run: sudo apt-get update && sudo apt-get install -y libxcb1 xvfb xauth libssl-dev
+      - name: Install pinned development dependencies
+        run: |
+          git clone https://github.com/haxmeister/perl-linux-event.git /tmp/linux-event
+          git -C /tmp/linux-event checkout 2d729e0e1032c2267a2a55ed15a1a71d3e5a8dd8
+          (cd /tmp/linux-event && perl Makefile.PL && make && make install)
+          git clone https://github.com/haxmeister/perl-PXDE-XCB.git /tmp/pxde-xcb
+          git -C /tmp/pxde-xcb checkout 90ebd254e19a19483e8a9113e71ff23b23b8740b
+          (cd /tmp/pxde-xcb && perl Makefile.PL && make && make install)
+      - name: Test monitor with simulated EWMH properties
+        run: |
+          perl Makefile.PL
+          make
+          xvfb-run -a sh -c 'PXDE_X11_TEST_DISPLAY="$DISPLAY" make test'

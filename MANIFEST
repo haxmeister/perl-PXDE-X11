@@ -1,0 +1,8 @@
+LICENSE
+MANIFEST
+Makefile.PL
+README.md
+lib/PXDE/X11.pm
+examples/watch-desktop.pl
+t/00-load.t
+t/10-monitor.t
