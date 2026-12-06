@@ -7,7 +7,7 @@ use Scalar::Util qw(weaken);
 use Storable qw(dclone);
 use JSON::PP ();
 use MIME::Base64 qw(encode_base64);
-our $VERSION = '0.001';
+our $VERSION = '0.002';
 
 my @root_keys = qw(_NET_CLIENT_LIST _NET_ACTIVE_WINDOW _NET_NUMBER_OF_DESKTOPS
     _NET_CURRENT_DESKTOP _NET_DESKTOP_NAMES);
