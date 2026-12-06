@@ -8,3 +8,8 @@ t/00-load.t
 t/10-monitor.t
 examples/desktop-control.pl
 t/20-control.t
+lib/PXDE/X11/Client.pm
+lib/PXDE/X11/IPC.pm
+lib/PXDE/X11/Worker.pm
+examples/watch-worker.pl
+t/30-worker.t

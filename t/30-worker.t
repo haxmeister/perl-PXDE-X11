@@ -1,0 +1,87 @@
+use v5.36;
+use Test::More;
+use Linux::Event::Loop;
+use Linux::Event::Kernel::Timer;
+use PXDE::XCB qw(WINDOW CARDINAL);
+use PXDE::X11::Client;
+use POSIX qw(SIGSTOP);
+use Time::HiRes qw(time);
+plan skip_all => 'Run under a disposable Xvfb with PXDE_X11_TEST_DISPLAY set'
+    unless $ENV{PXDE_X11_TEST_DISPLAY};
+my $display = $ENV{PXDE_X11_TEST_DISPLAY};
+my $wm = PXDE::XCB->new(display => $display);
+my $root = $wm->screen->{root};
+my $window = $wm->create_window($root, 100, 50);
+my %a = map { $_ => $wm->intern_atom($_) } qw(_NET_CLIENT_LIST
+    _NET_NUMBER_OF_DESKTOPS _NET_WM_NAME UTF8_STRING _NET_ACTIVE_WINDOW);
+$wm->change_property($root, $a{_NET_CLIENT_LIST}, WINDOW, 32, pack('L', $window));
+$wm->change_property($root, $a{_NET_NUMBER_OF_DESKTOPS}, CARDINAL, 32, pack('L', 2));
+$wm->change_property($window, $a{_NET_WM_NAME}, $a{UTF8_STRING}, 8, 'Initial');
+$wm->select_input($root, 1 << 20);
+my $loop = Linux::Event::Loop->new;
+my (@snapshots, @results, @errors, @exits);
+sub client (%opts) {
+    return PXDE::X11::Client->new(loop => $loop, display => $display,
+        timeout => 2,
+        on_change => sub ($c, $s) { push @snapshots, $s },
+        on_result => sub ($c, $r) { push @results, $r },
+        on_error => sub ($c, $e) { push @errors, $e },
+        on_exit => sub ($c, $e) { push @exits, $e }, %opts);
+}
+sub until_ok ($label, $condition) {
+    my $end = time + 8;
+    $loop->run_for(0.05) while !$condition->() && time < $end;
+    ok($condition->(), $label) or BAIL_OUT("Timed out: $label");
+}
+my $c = client();
+ok($c->pid != $$, 'separate process');
+until_ok('worker initial snapshot', sub { $c->state eq 'ready' });
+is($c->snapshot->{windows}[0]{title}, 'Initial', 'title from child');
+$snapshots[-1]{windows}[0]{title} = 'edited';
+is($c->snapshot->{windows}[0]{title}, 'Initial', 'cache is owned');
+$wm->change_property($window, $a{_NET_WM_NAME}, $a{UTF8_STRING}, 8, 'Updated');
+until_ok('worker sends live changes', sub { ($c->snapshot->{windows}[0]{title} // '') eq 'Updated' });
+my $id = $c->activate_window($window, 123);
+until_ok('control result', sub { @results });
+is($results[-1]{id}, $id, 'correlated id');
+is($results[-1]{status}, 'sent', 'control accepted by X server');
+my $e = $wm->poll_event;
+is($e->{message_type}, $a{_NET_ACTIVE_WINDOW}, 'client request reached X11');
+my $bad = $c->switch_workspace(99);
+until_ok('validation result', sub { @results == 2 });
+is($results[-1]{id}, $bad, 'error correlated');
+is($results[-1]{status}, 'error', 'invalid control rejected in worker');
+is($c->state, 'ready', 'validation error nonfatal');
+$c->close;
+$c->close;
+until_ok('normal worker reaped', sub { $c->is_reaped });
+is($c->state, 'closed', 'normal shutdown state');
+is($exits[-1]{exit_code}, 0, 'normal exit');
+is($c->snapshot, undef, 'cache invalidated');
+
+# Stall the child and show that the caller's timer still fires and request
+# timeout is handled without waiting synchronously for the X11 worker.
+my $stalled = client(timeout => 1);
+until_ok('fresh worker ready', sub { $stalled->state eq 'ready' });
+kill SIGSTOP, $stalled->pid or die "cannot stop test worker: $!";
+my $pending = $stalled->activate_window($window);
+my $tick = 0;
+my $timer = Linux::Event::Kernel::Timer->new(loop => $loop, after => 0.05,
+    on_timer => sub ($t) { $tick = 1 });
+until_ok('caller loop stays responsive', sub { $tick });
+until_ok('stalled worker reaped', sub { $stalled->is_reaped });
+is($stalled->state, 'failed', 'timeout fails client');
+is($results[-1]{id}, $pending, 'lost request id');
+is($results[-1]{status}, 'unknown', 'do not assume a lost request never ran');
+like($errors[-1], qr/timed out/, 'timeout reported');
+is($stalled->snapshot, undef, 'failed worker cache invalidated');
+
+my $recovered = client();
+until_ok('explicit recovery creates fresh worker', sub { $recovered->state eq 'ready' });
+$recovered->close;
+until_ok('recovered worker reaped', sub { $recovered->is_reaped });
+my $invalid = client(display => 'invalid-display-name');
+until_ok('failed startup reaped', sub { $invalid->is_reaped });
+is($invalid->state, 'failed', 'failed startup reported');
+$wm->close;
+done_testing;

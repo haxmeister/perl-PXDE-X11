@@ -42,14 +42,31 @@ window manager; a successful send is not proof the action was accepted.
 The monitor reports actual state changes. Workspace indices start at zero.
 Set DISPLAY to choose another X11 display.
 
+## Test the isolated worker
+
+```sh
+perl -Mblib examples/watch-worker.pl
+```
+
+It prints the worker PID and desktop snapshots. Open applications, change
+focus and workspaces as before. Ctrl+C closes the client and waits for the
+worker to exit through the event loop.
+
+Applications should use PXDE::X11::Client to keep X11 calls out of their
+UI event loop. PXDE::X11 remains the lower-level worker-side monitor.
+See perldoc lib/PXDE/X11/Client.pm for the asynchronous request API.
+The private Unix socket is framed by Linux::Event. Worker startup or
+control timeouts invalidate cached state and terminate the worker; the
+caller can explicitly create a replacement after exit. Requests are not
+automatically replayed.
+
 ## Design
 
-This checkpoint runs the monitor in the caller's loop to validate the XCB
-readiness and reply-handling path. Property reads use asynchronous batches;
-startup, subscriptions, checked control messages and flushing can still block. No timer is used to
-refresh state. A dedicated worker process and asynchronous IPC will be
-added before integrating it into the panel. The eventual worker will open
-its own XCB connection after fork.
+The low-level monitor can run in a caller loop for diagnostics. The Client
+starts a fresh Perl worker via Linux::Event::Kernel::Process; only that
+worker opens XCB. The parent receives state and control results asynchronously.
+Startup, subscriptions, checked messages and flushing can block in the
+worker, not the client's event loop. No timer is used to refresh state.
 
 The panel, RmlUi and Linux::Event core are unchanged. This is not a window
 manager. See the POD for the temporary monitor API and known limitations.
