@@ -1,3 +1,10 @@
+0.002  2026-12-05
+    - Track EWMH _NET_WM_ICON properties and publish selected RGBA icons.
+    - Bound property reads, decoded image dimensions and cached windows.
+    - Invalidate cached icons on property changes and window removal.
+    - Reject malformed icons without disrupting desktop monitoring.
+    - Test image selection, channel conversion, updates and worker IPC.
+
 0.001  2026-12-05
     - Initial Linux X11 desktop monitor and controller.
     - Track application windows, focus, titles and workspaces via EWMH.
