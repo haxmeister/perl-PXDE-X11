@@ -1,3 +1,9 @@
+0.003  Unreleased
+    - Run icon decoder tests separately from Xvfb integration tests.
+    - Fix invalid TAP plans on systems without Xvfb (CPAN Testers report
+      67c4bb4e-f199-11f1-a2d5-f582a480a880).
+    - Exercise the missing-Xvfb path in CI.
+
 0.002  2026-12-05
     - Track EWMH _NET_WM_ICON properties and publish selected RGBA icons.
     - Bound property reads, decoded image dimensions and cached windows.

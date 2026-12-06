@@ -23,6 +23,13 @@ jobs:
           git clone https://github.com/haxmeister/perl-PXDE-XCB.git /tmp/pxde-xcb
           git -C /tmp/pxde-xcb checkout 90ebd254e19a19483e8a9113e71ff23b23b8740b
           (cd /tmp/pxde-xcb && perl Makefile.PL && make && make install)
+      - name: Test without an available Xvfb
+        run: |
+          perl Makefile.PL
+          make
+          missing="$RUNNER_TEMP/pxde-x11-missing/Xvfb"
+          test ! -e "$missing"
+          env -u PXDE_X11_TEST_DISPLAY -u PXDE_X11_REQUIRE_XVFB PXDE_X11_XVFB="$missing" make test
       - name: Test monitor with automatic Xvfb
         env:
           PXDE_X11_REQUIRE_XVFB: '1'
