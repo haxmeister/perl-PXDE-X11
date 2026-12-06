@@ -9,7 +9,7 @@ use POSIX qw(SIGKILL);
 use Scalar::Util qw(weaken looks_like_number);
 use File::Spec;
 use Storable qw(dclone);
-our $VERSION = '0.003';
+our $VERSION = '0.004';
 
 sub new ($class, %args) {
     my $loop = delete $args{loop} // die "loop is required\n";
@@ -278,5 +278,29 @@ replay: create a new Client after on_exit to reconnect. An idle worker
 stuck inside X11 is not detected until a request times out or it is closed.
 The client belongs to one process/interpreter. IPC frame size is limited
 to 8 MiB and queued output to 16 MiB; over-limit traffic fails the connection.
+
+=head1 LICENSE
+
+MIT License
+
+Copyright (c) 2026 Joshua S. Day
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 =cut

@@ -1,3 +1,10 @@
+0.004  2026-12-06
+    - Include the MIT license in both public modules' POD.
+    - Advertise public modules in distribution metadata.
+    - Include security and contribution documentation in the release archive.
+    - Verify release metadata and documentation in the archive test.
+    - No runtime or dependency changes.
+
 0.003  2026-12-06
     - Run icon decoder tests separately from Xvfb integration tests.
     - Fix invalid TAP plans on systems without Xvfb (CPAN Testers report

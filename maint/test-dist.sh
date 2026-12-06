@@ -15,6 +15,24 @@ sed -e 's@^[^/]*/@@' -e '/^$/d' -e '/\/$/d' "$tmp/entries" | sort > "$tmp/actual
 diff -u "$tmp/expected" "$tmp/actual"
 tar -xzf "$archive" -C "$tmp"
 cd "$tmp/PXDE-X11-$version"
+for doc in LICENSE SECURITY.md CONTRIBUTING.md; do
+    test -s "$doc"
+done
+perl -MCPAN::Meta -e '
+    for my $file (qw(META.json META.yml)) {
+        my $meta = CPAN::Meta->load_file($file);
+        my $provides = $meta->provides;
+        for my $name (qw(PXDE::X11 PXDE::X11::Client)) {
+            die "$file: missing $name metadata\n" unless $provides->{$name};
+            die "$file: wrong $name version\n"
+                unless $provides->{$name}{version} eq $meta->version;
+            die "$file: missing $name file\n" unless -f $provides->{$name}{file};
+        }
+        for my $name (qw(PXDE::X11::IPC PXDE::X11::Worker)) {
+            die "$file: private package advertised: $name\n" if $provides->{$name};
+        }
+    }
+'
 perl Makefile.PL INSTALL_BASE="$tmp/install"
 make
 make test

@@ -18,3 +18,5 @@ Changes
 MANIFEST.SKIP
 t/PXDETestServer.pm
 xt/worker-stress.t
+SECURITY.md
+CONTRIBUTING.md

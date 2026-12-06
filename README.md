@@ -93,11 +93,12 @@ for close testing. Set DISPLAY to select a different display.
 ## Testing
 
 With Xvfb installed, make test starts private test servers automatically.
-Without it, only the module-load tests run. To require integration tests:
+Without it, the module-load and icon decoder tests still run. To require integration tests:
 
 ```sh
 PXDE_X11_REQUIRE_XVFB=1 make test
 prove -b xt/worker-stress.t
+# From the Git repository:
 sh maint/test-dist.sh
 ```
 
@@ -109,7 +110,7 @@ The stress test exercises repeated worker startup/shutdown, request IDs,
 live changes, reference lifetimes, descriptor counts and loop resources.
 Increase PXDE_X11_STRESS_CYCLES or PXDE_X11_STRESS_REQUESTS for longer runs.
 RSS samples are supplementary, not proof of memory safety.
-With Valgrind installed, run the following after make:
+With Valgrind installed, run the following after make in the Git repository:
 
 ```sh
 sh maint/test-memory.sh
@@ -130,3 +131,12 @@ is no shared system daemon, periodic desktop polling, or automatic restart.
 
 See perldoc PXDE::X11::Client for the application API and perldoc PXDE::X11
 for the direct API. Internal IPC and worker modules are not public APIs.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to help. Report security
+problems privately as described in [SECURITY.md](SECURITY.md).
+
+## License
+
+PXDE::X11 is released under the [MIT License](LICENSE).
