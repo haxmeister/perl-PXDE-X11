@@ -6,15 +6,20 @@ use Encode qw(decode FB_DEFAULT);
 use Scalar::Util qw(weaken);
 use Storable qw(dclone);
 use JSON::PP ();
+use MIME::Base64 qw(encode_base64);
 our $VERSION = '0.001';
 
 my @root_keys = qw(_NET_CLIENT_LIST _NET_ACTIVE_WINDOW _NET_NUMBER_OF_DESKTOPS
     _NET_CURRENT_DESKTOP _NET_DESKTOP_NAMES);
 my @window_keys = qw(_NET_WM_NAME WM_NAME _NET_WM_DESKTOP _NET_WM_STATE
     _NET_WM_WINDOW_TYPE);
-my @extra_atoms = qw(UTF8_STRING STRING WINDOW CARDINAL ATOM
+my @extra_atoms = qw(_NET_WM_ICON UTF8_STRING STRING WINDOW CARDINAL ATOM
     _NET_WM_STATE_HIDDEN _NET_WM_STATE_SKIP_TASKBAR _NET_CLOSE_WINDOW WM_CHANGE_STATE);
 my $json = JSON::PP->new->canonical;
+# Bound both the property read and the size of the JSON snapshot.
+use constant ICON_EDGE => 24;
+use constant ICON_READ_UNITS => 262144;
+use constant ICON_WINDOW_LIMIT => 512;
 
 sub new ($class, %args) {
     my $loop = delete $args{loop} // die "loop is required\n";
@@ -29,6 +34,7 @@ sub new ($class, %args) {
         loop => $loop, x => $x, root => $x->screen->{root},
         change => $change, error => $error, dirty => 1,
         pending => [], subscribed => {}, stage => 'idle',
+        icons => {}, icon_dirty => {},
     }, $class;
     # Startup is deliberately synchronous; the eventual worker owns this.
     for my $name (@root_keys, @window_keys, @extra_atoms) {
@@ -139,6 +145,8 @@ sub close ($self) {
     my $x = delete $self->{x};
     $x->close;
     $self->{pending} = [];
+    $self->{icons} = {};
+    $self->{icon_dirty} = {};
 }
 
 sub DESTROY ($self) {
@@ -173,16 +181,29 @@ sub _event ($self, $e) {
         if ($e->{window} == $self->{root}) {
             $self->{dirty} = 1 if $self->{root_atoms}{$e->{atom}};
         } elsif ($self->{subscribed}{$e->{window}}) {
-            $self->{dirty} = 1 if $self->{window_atoms}{$e->{atom}};
+            if ($e->{atom} == $self->{atoms}{_NET_WM_ICON}) {
+                delete $self->{icons}{$e->{window}};
+                $self->{icon_dirty}{$e->{window}} = 1;
+                $self->{dirty} = 1;
+            } else {
+                $self->{dirty} = 1 if $self->{window_atoms}{$e->{atom}};
+            }
         }
     } elsif ($e->{name} eq 'DestroyNotify') {
-        $self->{dirty} = 1 if delete $self->{subscribed}{$e->{window}};
+        if (delete $self->{subscribed}{$e->{window}}) {
+            delete $self->{icons}{$e->{window}};
+            $self->{icon_dirty}{$e->{window}} = 1;
+            $self->{dirty} = 1;
+        }
     }
 }
 
 sub _request ($self, $window, $key) {
+    my $icon = $key eq '_NET_WM_ICON';
+    delete $self->{icon_dirty}{$window} if $icon;
     my $request = $self->{x}->request('get_property',
-        $window, $self->{atoms}{$key}, 0, 0, 1048576);
+        $window, $self->{atoms}{$key}, $icon ? $self->{atoms}{CARDINAL} : 0,
+        0, $icon ? ICON_READ_UNITS : 1048576);
     push @{$self->{pending}}, [$window, $key, $request];
 }
 
@@ -203,12 +224,68 @@ sub _collect ($self) {
             if ($window != $self->{root} && $code == 3) {
                 $self->{gone}{$window} = 1;
                 delete $self->{subscribed}{$window};
+                delete $self->{icons}{$window};
+                delete $self->{icon_dirty}{$window};
                 next;
             }
             die "X11 property $key on $window failed ($code)\n";
         }
-        $self->{properties}{$window}{$key} = $result->{reply};
+        if ($key eq '_NET_WM_ICON') {
+            # A notification during this request invalidates the reply.
+            # The next refresh will retry rather than cache stale data.
+            unless ($self->{icon_dirty}{$window} || $self->{gone}{$window}) {
+                my $p = $result->{reply};
+                $self->{icons}{$window} = $p->{type} == $self->{atoms}{CARDINAL}
+                    && $p->{format} == 32 && !$p->{bytes_after}
+                    ? _decode_icon($p->{value}) : undef;
+            }
+        } else {
+            $self->{properties}{$window}{$key} = $result->{reply};
+        }
     }
+}
+
+# EWMH: repeated width, height, and width*height native-order ARGB words.
+# Validate the entire sequence before decoding the selected image. Never
+# allocate memory proportional to untrusted dimensions.
+sub _decode_icon ($bytes) {
+    return undef unless defined($bytes) && length($bytes)
+        && length($bytes) <= ICON_READ_UNITS * 4 && length($bytes) % 4 == 0;
+    my ($pos, $best, $score) = (0, undef, undef);
+    my $len = length($bytes);
+    while ($pos < $len) {
+        return undef if $len - $pos < 8;
+        my ($w, $h) = unpack('L2', substr($bytes, $pos, 8));
+        $pos += 8;
+        return undef unless $w && $h && $w <= int(($len - $pos) / 4 / $h);
+        my $size = $w * $h * 4;
+        my $edge = $w > $h ? $w : $h;
+        # Prefer the smallest image that does not need enlargement.
+        my $rank = $edge >= ICON_EDGE ? $edge - ICON_EDGE
+            : ICON_READ_UNITS + ICON_EDGE - $edge;
+        if (!defined($score) || $rank < $score) {
+            $best = [$w, $h, $pos];
+            $score = $rank;
+        }
+        $pos += $size;
+    }
+    my ($w, $h, $offset) = @$best;
+    my $edge = $w > $h ? $w : $h;
+    my ($ow, $oh) = ($w, $h);
+    if ($edge > ICON_EDGE) {
+        $ow = int($w * ICON_EDGE / $edge) || 1;
+        $oh = int($h * ICON_EDGE / $edge) || 1;
+    }
+    my $rgba = '';
+    for my $y (0 .. $oh - 1) {
+        for my $x (0 .. $ow - 1) {
+            my $i = int(($y + 0.5) * $h / $oh) * $w + int(($x + 0.5) * $w / $ow);
+            my $argb = unpack('L', substr($bytes, $offset + 4 * $i, 4));
+            $rgba .= pack('C4', ($argb >> 16) & 255, ($argb >> 8) & 255,
+                $argb & 255, ($argb >> 24) & 255);
+        }
+    }
+    return { width => $ow, height => $oh, rgba_base64 => encode_base64($rgba, '') };
 }
 
 sub _property ($self, $window, $key, $type, $format) {
@@ -266,6 +343,13 @@ sub _advance ($self) {
         $self->{ids} = \@ids;
         $self->{todo} = [@ids];
         my %keep = map { $_ => 1 } @ids;
+        my $limit = @ids < ICON_WINDOW_LIMIT ? scalar @ids : ICON_WINDOW_LIMIT;
+        $self->{icon_ids} = { map { $_ => 1 } @ids[0 .. $limit - 1] };
+        for my $id (keys %{$self->{icons}}, keys %{$self->{icon_dirty}}) {
+            next if $self->{icon_ids}{$id};
+            delete $self->{icons}{$id};
+            delete $self->{icon_dirty}{$id};
+        }
         $self->{unsubscribe} = [grep { !$keep{$_} } keys %{$self->{subscribed}}];
         $self->{stage} = 'windows';
     }
@@ -288,6 +372,8 @@ sub _advance ($self) {
                 $self->{subscribed}{$id} = 1;
             }
             $self->_request($id, $_) for @window_keys;
+            $self->_request($id, '_NET_WM_ICON')
+                if $self->{icon_ids}{$id} && !exists $self->{icons}{$id};
         }
         die "X11 flush failed\n" unless $x->flush > 0;
         return (1, undef);
@@ -303,6 +389,7 @@ sub _advance ($self) {
             hidden => $states{$self->{atoms}{_NET_WM_STATE_HIDDEN}} ? 1 : 0,
             skip_taskbar => $states{$self->{atoms}{_NET_WM_STATE_SKIP_TASKBAR}} ? 1 : 0,
             window_types => $self->_numbers($id, '_NET_WM_WINDOW_TYPE', 'ATOM') // [],
+            icon => $self->{icons}{$id},
         };
     }
     my $names = $self->_property($root, '_NET_DESKTOP_NAMES', 'UTF8_STRING', 8);
@@ -390,6 +477,14 @@ workspace_names. Missing numeric properties are undef. Workspace numbers
 start at zero. A window has xid, title, workspace (0xffffffff means all
 workspaces), hidden, skip_taskbar, and window_types (atom IDs).
 Hidden is the EWMH hidden flag, not an independent minimized-state test.
+The optional icon value is undef or a hash containing width, height and
+rgba_base64 (straight-alpha, row-major RGBA bytes encoded as base64).
+The monitor chooses an icon from _NET_WM_ICON, shrinks it to fit 24 by 24
+pixels without enlarging it, and caches the result until the property
+changes or the window leaves the client list. Missing, malformed, or
+oversized properties yield undef. For bounded IPC, only the first 512
+managed windows are considered for icons. The icon property read is
+limited to 1 MiB. No legacy pixmap or icon-theme fallback is performed.
 
 =head2 close
 
