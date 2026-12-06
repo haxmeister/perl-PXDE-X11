@@ -109,14 +109,14 @@ sub _request ($self, $window, $key) {
 }
 
 sub _collect ($self) {
-    my @pending;
-    for my $entry (@{$self->{pending}}) {
-        my ($window, $key, $request) = @$entry;
+    # X11 replies on a connection arrive in request order. Stop at the
+    # first pending reply: polling a later cookie could otherwise read an
+    # earlier reply into XCB's private queue without another fd notification.
+    while (@{$self->{pending}}) {
+        my ($window, $key, $request) = @{$self->{pending}[0]};
         my $result = $request->poll;
-        if (!defined $result) {
-            push @pending, $entry;
-            next;
-        }
+        last unless defined $result;
+        shift @{$self->{pending}};
         if ($result->{status} eq 'connection_error') {
             die "X11 connection lost ($result->{connection_error})\n";
         }
@@ -131,7 +131,6 @@ sub _collect ($self) {
         }
         $self->{properties}{$window}{$key} = $result->{reply};
     }
-    $self->{pending} = \@pending;
 }
 
 sub _property ($self, $window, $key, $type, $format) {
