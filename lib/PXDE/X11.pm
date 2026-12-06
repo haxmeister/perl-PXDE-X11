@@ -13,7 +13,7 @@ my @root_keys = qw(_NET_CLIENT_LIST _NET_ACTIVE_WINDOW _NET_NUMBER_OF_DESKTOPS
 my @window_keys = qw(_NET_WM_NAME WM_NAME _NET_WM_DESKTOP _NET_WM_STATE
     _NET_WM_WINDOW_TYPE);
 my @extra_atoms = qw(UTF8_STRING STRING WINDOW CARDINAL ATOM
-    _NET_WM_STATE_HIDDEN _NET_WM_STATE_SKIP_TASKBAR);
+    _NET_WM_STATE_HIDDEN _NET_WM_STATE_SKIP_TASKBAR _NET_CLOSE_WINDOW WM_CHANGE_STATE);
 my $json = JSON::PP->new->canonical;
 
 sub new ($class, %args) {
@@ -50,6 +50,84 @@ sub new ($class, %args) {
 
 sub snapshot ($self) {
     return defined $self->{snapshot} ? dclone($self->{snapshot}) : undef;
+}
+
+# Pager requests go to the root; the window manager decides whether to act.
+use constant WM_EVENT_MASK => (1 << 19) | (1 << 20);
+use constant SOURCE_PAGER => 2;
+
+sub _uint32 ($value, $name) {
+    die "Invalid $name: expected an unsigned 32-bit integer\n"
+        unless defined($value) && !ref($value) && $value =~ /\A[0-9]+\z/
+        && $value <= 0xffffffff;
+    return 0 + $value;
+}
+
+sub _control_state ($self) {
+    die "X11 monitor is closed\n" unless $self->{x};
+    my $state = $self->{snapshot} // die "Desktop state not ready\n";
+    die "No EWMH client list available\n" unless $state->{managed};
+    return $state;
+}
+
+sub _target ($self, $id) {
+    my $state = $self->_control_state;
+    $id = _uint32($id, 'window ID');
+    die "Window $id is not in the managed client list\n"
+        unless $id && grep { $_->{xid} == $id } @{$state->{windows}};
+    return $id;
+}
+
+sub _workspace ($self, $index, $allow_all = 0) {
+    my $state = $self->_control_state;
+    $index = _uint32($index, 'workspace');
+    return $index if $allow_all && $index == 0xffffffff;
+    die "Workspace $index is outside the current desktop range\n"
+        unless defined($state->{workspace_count}) && $index < $state->{workspace_count};
+    return $index;
+}
+
+sub _message ($self, $window, $name, @data) {
+    my $ok = eval {
+        $self->{x}->send_client_message($self->{root}, $window,
+            $self->{atoms}{$name}, 32, pack('L5', @data), WM_EVENT_MASK, 0);
+        1;
+    };
+    my $error = $@;
+    # Checked send may read pending replies and events into libxcb's queues.
+    # Arrange another pump even if the server rejected the send.
+    $self->_schedule;
+    die $error unless $ok;
+    return 1;
+}
+
+sub activate_window ($self, $id, $timestamp = 0) {
+    $id = $self->_target($id);
+    $timestamp = _uint32($timestamp, 'X11 timestamp');
+    return $self->_message($id, '_NET_ACTIVE_WINDOW', SOURCE_PAGER, $timestamp, 0, 0, 0);
+}
+
+sub minimize_window ($self, $id) {
+    $id = $self->_target($id);
+    return $self->_message($id, 'WM_CHANGE_STATE', 3, 0, 0, 0, 0);
+}
+
+sub close_window ($self, $id, $timestamp = 0) {
+    $id = $self->_target($id);
+    $timestamp = _uint32($timestamp, 'X11 timestamp');
+    return $self->_message($id, '_NET_CLOSE_WINDOW', $timestamp, SOURCE_PAGER, 0, 0, 0);
+}
+
+sub switch_workspace ($self, $index, $timestamp = 0) {
+    $index = $self->_workspace($index);
+    $timestamp = _uint32($timestamp, 'X11 timestamp');
+    return $self->_message($self->{root}, '_NET_CURRENT_DESKTOP', $index, $timestamp, 0, 0, 0);
+}
+
+sub move_window ($self, $id, $index) {
+    $id = $self->_target($id);
+    $index = $self->_workspace($index, 1);
+    return $self->_message($id, '_NET_WM_DESKTOP', $index, SOURCE_PAGER, 0, 0, 0);
 }
 
 sub close ($self) {
@@ -279,7 +357,7 @@ __END__
 
 =head1 NAME
 
-PXDE::X11 - Watch desktop state on an X11 display
+PXDE::X11 - Watch and control desktop state on an X11 display
 
 =head1 SYNOPSIS
 
@@ -318,15 +396,56 @@ Hidden is the EWMH hidden flag, not an independent minimized-state test.
 Stop watching and release the connection. Safe to call again. The caller
 owns the Linux::Event loop. Do not use this object across a fork.
 
+=head1 DESKTOP CONTROL
+
+These methods send requests to the window manager using EWMH or ICCCM.
+They return 1 after a checked X11 send succeeds, not after the window
+manager performs the action. The window manager may ignore or refuse
+a request. The monitor does not change its cache optimistically; observe
+subsequent snapshots to see the actual result.
+
+Call these methods after the first managed snapshot. Window IDs must be
+present in that snapshot; workspace numbers must be within its workspace
+count. A window or workspace may disappear after validation. Invalid
+arguments or failed sends throw. The checked send can block.
+
+Optional timestamps are unsigned 32-bit X server event times (milliseconds),
+not Unix time. Pass the timestamp of the triggering user event if available.
+The default 0 means CurrentTime; some window managers may refuse activation
+without a recent user timestamp. Requests identify PXDE as a pager.
+
+=head2 activate_window($xid, $timestamp = 0)
+
+Request focus/activation through _NET_ACTIVE_WINDOW.
+
+=head2 minimize_window($xid)
+
+Request iconification through ICCCM WM_CHANGE_STATE, IconicState (3).
+Use activate_window to request restoration. Does not directly unmap a window.
+
+=head2 close_window($xid, $timestamp = 0)
+
+Request normal window-manager close through _NET_CLOSE_WINDOW.
+Does not directly destroy the window or kill its client.
+
+=head2 switch_workspace($index, $timestamp = 0)
+
+Request a switch to a zero-based workspace through _NET_CURRENT_DESKTOP.
+
+=head2 move_window($xid, $index)
+
+Request moving a window through _NET_WM_DESKTOP. Pass 4294967295
+(0xffffffff) to request that the window appear on all workspaces.
+
 =head1 LIMITATIONS
 
-This is the initial read-only monitor, not the final worker or IPC client.
+This is the initial monitor and controller, not the final worker or IPC client.
 It uses X11 notifications to refresh state, batches asynchronous property
 reads, and does not periodically poll the desktop. Startup, event-mask
-changes and flushing can block. Snapshots are eventually consistent, not
+changes, checked control messages and flushing can block. Snapshots are eventually consistent, not
 atomic; changes during collection trigger another refresh. It refreshes
 the complete client list on relevant changes, so very busy desktops may
 require more granular updates later. Legacy COMPOUND_TEXT titles are not
-decoded. It does not implement window-manager operations, RandR or IPC yet.
+decoded. It does not yet implement RandR or IPC.
 
 =cut

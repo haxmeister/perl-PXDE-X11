@@ -6,3 +6,5 @@ lib/PXDE/X11.pm
 examples/watch-desktop.pl
 t/00-load.t
 t/10-monitor.t
+examples/desktop-control.pl
+t/20-control.t
