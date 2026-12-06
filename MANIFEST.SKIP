@@ -1,5 +1,6 @@
 ^\.git(?:/|$)
 ^\.github(?:/|$)
+^maint/
 ^Makefile$
 ^Makefile\.old$
 ^MYMETA\.
