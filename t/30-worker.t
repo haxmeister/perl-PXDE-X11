@@ -6,9 +6,11 @@ use PXDE::XCB qw(WINDOW CARDINAL);
 use PXDE::X11::Client;
 use POSIX qw(SIGSTOP);
 use Time::HiRes qw(time);
-plan skip_all => 'Run under a disposable Xvfb with PXDE_X11_TEST_DISPLAY set'
-    unless $ENV{PXDE_X11_TEST_DISPLAY};
-my $display = $ENV{PXDE_X11_TEST_DISPLAY};
+use File::Temp qw(tempfile);
+use lib 't';
+use PXDETestServer;
+my $server = PXDETestServer->start;
+my $display = $server->display;
 my $wm = PXDE::XCB->new(display => $display);
 my $root = $wm->screen->{root};
 my $window = $wm->create_window($root, 100, 50);
@@ -80,8 +82,20 @@ my $recovered = client();
 until_ok('explicit recovery creates fresh worker', sub { $recovered->state eq 'ready' });
 $recovered->close;
 until_ok('recovered worker reaped', sub { $recovered->is_reaped });
-my $invalid = client(display => 'invalid-display-name');
+# Capture only this intentional failure's stderr. The real child inherits
+# fd 2 during spawn; restore the parent's descriptor immediately.
+my ($log) = tempfile(UNLINK => 1);
+open my $saved_stderr, '>&', \*STDERR or die $!;
+open STDERR, '>&', $log or die $!;
+my $invalid = eval { client(display => 'invalid-display-name') };
+my $spawn_error = $@;
+open STDERR, '>&', $saved_stderr or die $!;
+close $saved_stderr;
+die $spawn_error unless $invalid;
 until_ok('failed startup reaped', sub { $invalid->is_reaped });
 is($invalid->state, 'failed', 'failed startup reported');
+seek $log, 0, 0;
+my $diagnostic = do { local $/; <$log> };
+like($diagnostic, qr/Cannot connect to X11 display/, 'expected child error captured');
 $wm->close;
 done_testing;

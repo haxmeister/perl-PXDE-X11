@@ -1,33 +1,74 @@
 # PXDE::X11
 
-Event-driven X11 desktop monitoring and control for PXDE. Uses Linux::Event
-and PXDE::XCB, with the existing window manager (for example XFWM4).
+Watch and control windows and workspaces on an X11 desktop. PXDE::X11
+uses the existing window manager, such as XFWM4. It is not a window manager.
 
-## Try the development branch
+## Install
 
-Install Linux::Event 0.120 and PXDE::XCB 0.001 first (use their GitHub main
-branches if the required releases are not yet on CPAN). Then:
+Requires Linux, Perl 5.36 or newer, Linux::Event 0.120 and PXDE::XCB 0.001.
+Install those modules first. If the required releases are not on CPAN yet,
+use their GitHub main branches. Then build and install:
 
 ```sh
 perl Makefile.PL
 make
 make test
-perl -Mblib examples/watch-desktop.pl
+make install
 ```
 
-Open and close applications, change focus, rename a window, and switch
-workspaces. The example prints a JSON snapshot when desktop state changes.
-Press Ctrl+C to stop. It does not modify any desktop settings.
+Xvfb is optional for ordinary use. Install it for the full test suite.
 
-The module tracks the window manager's EWMH client list, not every X11
-child window. The snapshot includes titles, window IDs, desktop assignments,
-hidden/skip-taskbar flags, active window, workspace count, names and index.
+## Use from an application
 
-## Test desktop control
+Use PXDE::X11::Client for graphical applications. It starts a worker
+process that talks to X11, so slow X11 operations do not stop the UI loop.
 
-Use the window IDs and zero-based workspace numbers shown by the monitor.
+```perl
+use v5.36;
+use Linux::Event::Loop;
+use PXDE::X11::Client;
+
+my $loop = Linux::Event::Loop->new;
+my $desktop = PXDE::X11::Client->new(
+    loop => $loop,
+    on_change => sub ($client, $state) {
+        say scalar(@{$state->{windows}}), " windows";
+        say "Workspace: ", $state->{current_workspace} // 'unknown';
+    },
+    on_result => sub ($client, $result) {
+        say "$result->{id}: $result->{status}";
+    },
+    on_error => sub ($client, $error) { warn $error },
+    on_exit => sub ($client, $status) { $loop->stop },
+);
+$SIG{INT} = sub { $desktop->close };
+$loop->run;
+```
+
+The first snapshot means the client is ready. Read the cached state using
+snapshot. Send requests with activate_window, minimize_window, close_window,
+switch_workspace and move_window. They return request IDs, not confirmation
+that the window manager acted. The on_result callback reports delivery,
+errors or an unknown outcome; later snapshots show actual changes.
+Workspace numbers start at zero.
+
+Closing the client does not wait for the worker. Keep running the loop
+until on_exit fires. If the worker fails, its cache is cleared. Create a
+new client after exit to reconnect. Requests are never replayed automatically.
+
+## Try it on your desktop
 
 ```sh
+perl -Mblib examples/watch-worker.pl
+```
+
+Open and close applications, switch workspaces and change focus. The example
+prints JSON snapshots and the worker PID. Press Ctrl+C to stop.
+
+The direct monitor and control examples are useful for diagnostics:
+
+```sh
+perl -Mblib examples/watch-desktop.pl
 perl -Mblib examples/desktop-control.pl list
 perl -Mblib examples/desktop-control.pl switch 1
 perl -Mblib examples/desktop-control.pl activate XID
@@ -36,37 +77,36 @@ perl -Mblib examples/desktop-control.pl move XID 0
 perl -Mblib examples/desktop-control.pl close XID
 ```
 
-Replace XID with an actual decimal window ID. Test close on a disposable
-window with no unsaved work. The control commands send requests to the
-window manager; a successful send is not proof the action was accepted.
-The monitor reports actual state changes. Workspace indices start at zero.
-Set DISPLAY to choose another X11 display.
+Replace XID with a decimal window ID from the list. Use an unused window
+for close testing. Set DISPLAY to select a different display.
 
-## Test the isolated worker
+## Testing
+
+With Xvfb installed, make test starts private test servers automatically.
+Without it, only the module-load tests run. To require integration tests:
 
 ```sh
-perl -Mblib examples/watch-worker.pl
+PXDE_X11_REQUIRE_XVFB=1 make test
+prove -b xt/worker-stress.t
+sh maint/test-dist.sh
 ```
 
-It prints the worker PID and desktop snapshots. Open applications, change
-focus and workspaces as before. Ctrl+C closes the client and waits for the
-worker to exit through the event loop.
+PXDE_X11_XVFB can point to a private Xvfb binary. PXDE_X11_TEST_DISPLAY
+overrides automatic startup only if explicitly set; use it ONLY with a
+disposable X server, never your live desktop. The tests modify root properties.
 
-Applications should use PXDE::X11::Client to keep X11 calls out of their
-UI event loop. PXDE::X11 remains the lower-level worker-side monitor.
-See perldoc lib/PXDE/X11/Client.pm for the asynchronous request API.
-The private Unix socket is framed by Linux::Event. Worker startup or
-control timeouts invalidate cached state and terminate the worker; the
-caller can explicitly create a replacement after exit. Requests are not
-automatically replayed.
+The stress test exercises repeated worker startup/shutdown, request IDs,
+live changes, reference lifetimes, descriptor counts and loop resources.
+Increase PXDE_X11_STRESS_CYCLES or PXDE_X11_STRESS_REQUESTS for longer runs.
+RSS samples are supplementary, not proof of memory safety.
 
-## Design
+## Design and documentation
 
-The low-level monitor can run in a caller loop for diagnostics. The Client
-starts a fresh Perl worker via Linux::Event::Kernel::Process; only that
-worker opens XCB. The parent receives state and control results asynchronously.
-Startup, subscriptions, checked messages and flushing can block in the
-worker, not the client's event loop. No timer is used to refresh state.
+PXDE::X11 is the direct monitor/controller. It uses Linux::Event readiness
+notifications and PXDE::XCB, with asynchronous property reads. Checked
+X11 operations can block. PXDE::X11::Client uses a separate Perl process
+and private Unix socket with bounded length-prefixed JSON messages. There
+is no shared system daemon, periodic desktop polling, or automatic restart.
 
-The panel, RmlUi and Linux::Event core are unchanged. This is not a window
-manager. See the POD for the temporary monitor API and known limitations.
+See perldoc PXDE::X11::Client for the application API and perldoc PXDE::X11
+for the direct API. Internal IPC and worker modules are not public APIs.

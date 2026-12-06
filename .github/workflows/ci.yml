@@ -4,12 +4,16 @@ permissions:
   contents: read
 jobs:
   monitor:
+    strategy:
+      fail-fast: false
+      matrix:
+        perl: ['5.36', '5.40', '5.44']
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: shogo82148/actions-setup-perl@v1
         with:
-          perl-version: '5.40'
+          perl-version: ${{ matrix.perl }}
       - run: sudo apt-get update && sudo apt-get install -y libxcb1 xvfb xauth libssl-dev
       - name: Install pinned development dependencies
         run: |
@@ -19,8 +23,12 @@ jobs:
           git clone https://github.com/haxmeister/perl-PXDE-XCB.git /tmp/pxde-xcb
           git -C /tmp/pxde-xcb checkout 90ebd254e19a19483e8a9113e71ff23b23b8740b
           (cd /tmp/pxde-xcb && perl Makefile.PL && make && make install)
-      - name: Test monitor with simulated EWMH properties
+      - name: Test monitor with automatic Xvfb
+        env:
+          PXDE_X11_REQUIRE_XVFB: '1'
         run: |
           perl Makefile.PL
           make
-          xvfb-run -a sh -c 'PXDE_X11_TEST_DISPLAY="$DISPLAY" make test'
+          make test
+          prove -b xt/worker-stress.t
+          sh maint/test-dist.sh

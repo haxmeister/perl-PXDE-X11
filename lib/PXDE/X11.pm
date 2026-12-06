@@ -439,13 +439,14 @@ Request moving a window through _NET_WM_DESKTOP. Pass 4294967295
 
 =head1 LIMITATIONS
 
-This is the initial monitor and controller, not the final worker or IPC client.
+This is the direct monitor and controller. For applications, use
+L<PXDE::X11::Client> to isolate X11 operations in a worker.
 It uses X11 notifications to refresh state, batches asynchronous property
 reads, and does not periodically poll the desktop. Startup, event-mask
 changes, checked control messages and flushing can block. Snapshots are eventually consistent, not
 atomic; changes during collection trigger another refresh. It refreshes
 the complete client list on relevant changes, so very busy desktops may
 require more granular updates later. Legacy COMPOUND_TEXT titles are not
-decoded. It does not yet implement RandR or IPC.
+decoded. It does not implement RandR. IPC is provided by L<PXDE::X11::Client>.
 
 =cut

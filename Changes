@@ -1,0 +1,7 @@
+0.001  2026-12-05
+    - Initial Linux X11 desktop monitor and controller.
+    - Track application windows, focus, titles and workspaces via EWMH.
+    - Request activation, minimization, closing and workspace changes.
+    - Isolate X11 in a private worker with asynchronous framed IPC.
+    - Handle request timeouts, worker loss and process cleanup.
+    - Include automatic Xvfb integration tests and worker stress tests.

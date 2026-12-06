@@ -13,3 +13,8 @@ lib/PXDE/X11/IPC.pm
 lib/PXDE/X11/Worker.pm
 examples/watch-worker.pl
 t/30-worker.t
+Changes
+MANIFEST.SKIP
+t/PXDETestServer.pm
+xt/worker-stress.t
+maint/test-dist.sh

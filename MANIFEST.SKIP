@@ -1,0 +1,9 @@
+^\.git(?:/|$)
+^\.github(?:/|$)
+^Makefile$
+^Makefile\.old$
+^MYMETA\.
+^blib/
+^pm_to_blib$
+^PXDE-X11-
+^MANIFEST\.bak$

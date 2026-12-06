@@ -3,9 +3,10 @@ use Test::More;
 use Linux::Event::Loop;
 use PXDE::XCB qw(WINDOW CARDINAL STRING ATOM);
 use PXDE::X11;
-plan skip_all => 'Run under a disposable Xvfb with PXDE_X11_TEST_DISPLAY set'
-    unless $ENV{PXDE_X11_TEST_DISPLAY};
-my $display = $ENV{PXDE_X11_TEST_DISPLAY};
+use lib 't';
+use PXDETestServer;
+my $server = PXDETestServer->start;
+my $display = $server->display;
 my $x = PXDE::XCB->new(display => $display);
 my $root = $x->screen->{root};
 my $window = $x->create_window($root, 100, 50);
