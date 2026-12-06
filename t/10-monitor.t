@@ -3,8 +3,26 @@ use Test::More;
 use Linux::Event::Loop;
 use PXDE::XCB qw(WINDOW CARDINAL STRING ATOM);
 use PXDE::X11;
+use MIME::Base64 qw(decode_base64);
 use lib 't';
 use PXDETestServer;
+# Pure decoder regressions (also exercised through the monitor below).
+sub icon_bytes ($w, $h, $argb) { pack('L*', $w, $h, ($argb) x ($w * $h)) }
+my $small = icon_bytes(1, 1, 0x80402010);
+my $large = icon_bytes(48, 24, 0xff123456);
+my $exact = icon_bytes(24, 24, 0x7fabcdef);
+my $icon = PXDE::X11::_decode_icon($small);
+is_deeply([$icon->{width}, $icon->{height}], [1, 1], 'small icon not enlarged');
+is(unpack('H*', decode_base64($icon->{rgba_base64})), '40201080', 'ARGB to straight RGBA');
+$icon = PXDE::X11::_decode_icon($small . $large . $exact);
+is_deeply([$icon->{width}, $icon->{height}], [24, 24], 'closest sufficient size selected');
+is(unpack('H*', decode_base64($icon->{rgba_base64})), 'abcdef7f' x 576, 'selected pixels');
+$icon = PXDE::X11::_decode_icon($large);
+is_deeply([$icon->{width}, $icon->{height}], [24, 12], 'aspect ratio preserved');
+for my $bad ('', pack('L2', 0, 1), pack('L2', 0xffffffff, 0xffffffff),
+    $small . pack('L', 1), substr($small, 0, -1), pack('L2', 2, 2)) {
+    is(PXDE::X11::_decode_icon($bad), undef, 'reject malformed icon');
+}
 my $server = PXDETestServer->start;
 my $display = $server->display;
 my $x = PXDE::XCB->new(display => $display);
@@ -12,7 +30,7 @@ my $root = $x->screen->{root};
 my $window = $x->create_window($root, 100, 50);
 my %a = map { $_ => $x->intern_atom($_) } qw(_NET_CLIENT_LIST _NET_ACTIVE_WINDOW
     _NET_NUMBER_OF_DESKTOPS _NET_CURRENT_DESKTOP _NET_DESKTOP_NAMES
-    _NET_WM_NAME _NET_WM_DESKTOP _NET_WM_STATE _NET_WM_STATE_HIDDEN UTF8_STRING);
+    _NET_WM_NAME _NET_WM_DESKTOP _NET_WM_STATE _NET_WM_STATE_HIDDEN _NET_WM_ICON UTF8_STRING);
 sub nums ($w, $key, $type, @values) {
     $x->change_property($w, $a{$key}, $type, 32, pack('L*', @values));
 }
@@ -23,6 +41,7 @@ nums($root, '_NET_CURRENT_DESKTOP', CARDINAL, 0);
 nums($window, '_NET_WM_DESKTOP', CARDINAL, 0);
 $x->change_property($root, $a{_NET_DESKTOP_NAMES}, $a{UTF8_STRING}, 8, "One\0Two\0");
 $x->change_property($window, $a{_NET_WM_NAME}, $a{UTF8_STRING}, 8, "First");
+nums($window, '_NET_WM_ICON', CARDINAL, 1, 1, 0x80402010);
 my $loop = Linux::Event::Loop->new;
 my @states;
 my $desktop = PXDE::X11->new(loop => $loop, display => $display,
@@ -35,6 +54,19 @@ sub await_change {
 }
 my $s = await_change();
 is($s->{windows}[0]{title}, 'First', 'initial title');
+is(unpack('H*', decode_base64($s->{windows}[0]{icon}{rgba_base64})), '40201080', 'initial icon');
+nums($window, '_NET_WM_ICON', CARDINAL, 1, 1, 0xff112233);
+$s = await_change();
+is(unpack('H*', decode_base64($s->{windows}[0]{icon}{rgba_base64})), '112233ff', 'icon change');
+nums($window, '_NET_WM_ICON', CARDINAL, 0xffffffff, 0xffffffff);
+$s = await_change();
+is($s->{windows}[0]{icon}, undef, 'malformed replacement is harmless');
+nums($window, '_NET_WM_ICON', CARDINAL, 1, 1, 0xffaabbcc);
+$s = await_change();
+ok($s->{windows}[0]{icon}, 'valid icon restored');
+$x->delete_property($window, $a{_NET_WM_ICON});
+$s = await_change();
+is($s->{windows}[0]{icon}, undef, 'deleted icon cleared');
 is($s->{active_window}, $window, 'initial focus');
 is_deeply($s->{workspace_names}, ['One','Two'], 'workspace names');
 is($s->{workspace_count}, 2, 'workspace count');

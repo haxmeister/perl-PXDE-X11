@@ -56,6 +56,16 @@ Closing the client does not wait for the worker. Keep running the loop
 until on_exit fires. If the worker fails, its cache is cleared. Create a
 new client after exit to reconnect. Requests are never replayed automatically.
 
+## Application icons
+
+Since 0.002, each window snapshot has an optional icon hash containing
+width, height and rgba_base64. Decode the latter with MIME::Base64 to get
+straight-alpha, row-major RGBA bytes. Icons are reduced to at most 24 by
+24 pixels and cached until changed or removed. Missing or invalid icons
+are undef. The property read is limited to 1 MiB and icons are considered
+for at most 512 managed windows. Icon-theme and legacy pixmap lookup are
+not performed.
+
 ## Try it on your desktop
 
 ```sh

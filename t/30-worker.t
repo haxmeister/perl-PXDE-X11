@@ -4,6 +4,7 @@ use Linux::Event::Loop;
 use Linux::Event::Kernel::Timer;
 use PXDE::XCB qw(WINDOW CARDINAL);
 use PXDE::X11::Client;
+use MIME::Base64 qw(decode_base64);
 use POSIX qw(SIGSTOP);
 use Time::HiRes qw(time);
 use File::Temp qw(tempfile);
@@ -15,10 +16,11 @@ my $wm = PXDE::XCB->new(display => $display);
 my $root = $wm->screen->{root};
 my $window = $wm->create_window($root, 100, 50);
 my %a = map { $_ => $wm->intern_atom($_) } qw(_NET_CLIENT_LIST
-    _NET_NUMBER_OF_DESKTOPS _NET_WM_NAME UTF8_STRING _NET_ACTIVE_WINDOW);
+    _NET_NUMBER_OF_DESKTOPS _NET_WM_NAME UTF8_STRING _NET_ACTIVE_WINDOW _NET_WM_ICON);
 $wm->change_property($root, $a{_NET_CLIENT_LIST}, WINDOW, 32, pack('L', $window));
 $wm->change_property($root, $a{_NET_NUMBER_OF_DESKTOPS}, CARDINAL, 32, pack('L', 2));
 $wm->change_property($window, $a{_NET_WM_NAME}, $a{UTF8_STRING}, 8, 'Initial');
+$wm->change_property($window, $a{_NET_WM_ICON}, CARDINAL, 32, pack('L3', 1, 1, 0x80402010));
 $wm->select_input($root, 1 << 20);
 my $loop = Linux::Event::Loop->new;
 my (@snapshots, @results, @errors, @exits);
@@ -39,6 +41,12 @@ my $c = client();
 ok($c->pid != $$, 'separate process');
 until_ok('worker initial snapshot', sub { $c->state eq 'ready' });
 is($c->snapshot->{windows}[0]{title}, 'Initial', 'title from child');
+is(unpack('H*', decode_base64($c->snapshot->{windows}[0]{icon}{rgba_base64})), '40201080', 'binary icon survives IPC');
+$wm->change_property($window, $a{_NET_WM_ICON}, CARDINAL, 32, pack('L3', 1, 1, 0xffaabbcc));
+until_ok('worker publishes icon change', sub {
+    my $icon = $c->snapshot->{windows}[0]{icon};
+    $icon && unpack('H*', decode_base64($icon->{rgba_base64})) eq 'aabbccff'
+});
 $snapshots[-1]{windows}[0]{title} = 'edited';
 is($c->snapshot->{windows}[0]{title}, 'Initial', 'cache is owned');
 $wm->change_property($window, $a{_NET_WM_NAME}, $a{UTF8_STRING}, 8, 'Updated');
