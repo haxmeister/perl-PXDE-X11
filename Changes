@@ -1,4 +1,4 @@
-0.003  Unreleased
+0.003  2026-12-06
     - Run icon decoder tests separately from Xvfb integration tests.
     - Fix invalid TAP plans on systems without Xvfb (CPAN Testers report
       67c4bb4e-f199-11f1-a2d5-f582a480a880).

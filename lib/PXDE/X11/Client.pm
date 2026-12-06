@@ -9,7 +9,7 @@ use POSIX qw(SIGKILL);
 use Scalar::Util qw(weaken looks_like_number);
 use File::Spec;
 use Storable qw(dclone);
-our $VERSION = '0.002';
+our $VERSION = '0.003';
 
 sub new ($class, %args) {
     my $loop = delete $args{loop} // die "loop is required\n";
