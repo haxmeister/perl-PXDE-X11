@@ -3,7 +3,8 @@ set -eu
 perl Makefile.PL
 make
 make dist
-archive=PXDE-X11-0.001.tar.gz
+version=$(perl -MExtUtils::MakeMaker -e 'print MM->parse_version("lib/PXDE/X11.pm")')
+archive="PXDE-X11-$version.tar.gz"
 test -f "$archive"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
@@ -13,7 +14,7 @@ sed -e 's@^[^/]*/@@' -e '/^$/d' -e '/\/$/d' "$tmp/entries" | sort > "$tmp/actual
 { cat MANIFEST; printf 'META.json\nMETA.yml\n'; } | sort > "$tmp/expected"
 diff -u "$tmp/expected" "$tmp/actual"
 tar -xzf "$archive" -C "$tmp"
-cd "$tmp/PXDE-X11-0.001"
+cd "$tmp/PXDE-X11-$version"
 perl Makefile.PL INSTALL_BASE="$tmp/install"
 make
 make test
