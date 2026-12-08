@@ -9,7 +9,7 @@ WriteMakefile(
     AUTHOR => 'Joshua S. Day',
     LICENSE => 'mit',
     MIN_PERL_VERSION => '5.036',
-    PREREQ_PM => { 'Linux::Event' => '0.120', 'PXDE::XCB' => '0.001' },
+    PREREQ_PM => { 'Linux::Event' => '0.122', 'PXDE::XCB' => '0.001' },
     META_MERGE => {
         'meta-spec' => { version => 2 },
         provides => {

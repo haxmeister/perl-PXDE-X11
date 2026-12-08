@@ -1,5 +1,6 @@
 package PXDE::X11::Worker;
 use v5.36;
+use Errno qw(ECONNRESET EPIPE);
 use Linux::Event::Loop;
 use PXDE::X11;
 use PXDE::X11::IPC;
@@ -21,7 +22,16 @@ sub run {
         loop => $loop, fh => $socket,
         on_eof => sub ($s) { $stop->() },
         on_close => sub ($s) { $stop->() },
-        on_error => sub ($s, $error) { warn "Worker IPC: $error\n"; $failed = 1; $stop->() },
+        on_error => sub ($s, $error) {
+            # The private peer owns this worker. Closing with unread output
+            # can reset the socket instead of delivering a clean EOF.
+            my $errno = $error->errno // 0;
+            unless ($errno == ECONNRESET || $errno == EPIPE) {
+                warn "Worker IPC: $error\n";
+                $failed = 1;
+            }
+            $stop->();
+        },
         on_message => sub ($s, $bytes) {
             my $m = PXDE::X11::IPC->decode_message($bytes);
             my $id = $m->{id};

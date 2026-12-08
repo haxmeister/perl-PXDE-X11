@@ -5,7 +5,10 @@ use Linux::Event::Kernel::Timer;
 use PXDE::XCB qw(WINDOW CARDINAL);
 use PXDE::X11::Client;
 use MIME::Base64 qw(decode_base64);
-use POSIX qw(SIGSTOP);
+use POSIX qw(SIGSTOP SIGKILL);
+use Socket qw(AF_UNIX SOCK_STREAM SHUT_RD MSG_PEEK);
+use IO::Select;
+use Linux::Event::Kernel::Process;
 use Time::HiRes qw(time);
 use File::Temp qw(tempfile);
 use lib 't';
@@ -105,5 +108,43 @@ is($invalid->state, 'failed', 'failed startup reported');
 seek $log, 0, 0;
 my $diagnostic = do { local $/; <$log> };
 like($diagnostic, qr/Cannot connect to X11 display/, 'expected child error captured');
+# Use the actual worker entry point and a raw parent socket. Do not read
+# the initial snapshot before closing: Linux reports a peer reset.
+# Also exercise a peer which stops reading before the first worker write.
+for my $mode (qw(unread broken_write)) {
+    socketpair(my $parent, my $peer, AF_UNIX, SOCK_STREAM, 0)
+        or die "socketpair: $!";
+    shutdown($parent, SHUT_RD) or die "shutdown: $!" if $mode eq 'broken_write';
+    my ($worker_log) = tempfile(UNLINK => 1);
+    my $exit;
+    my $process = Linux::Event::Kernel::Process->spawn(
+        loop => $loop,
+        command => [$^X, (map { '-I'.$_ } grep { !ref } @INC),
+            '-MPXDE::X11::Worker', '-e', 'PXDE::X11::Worker::run()', '--', $display],
+        stdin => $peer, stdout => 'null', stderr => $worker_log,
+        on_exit => sub ($p) { $exit = [$p->exit_code, $p->term_signal] },
+    );
+    close $peer;
+    if ($mode eq 'unread') {
+        my $readable = IO::Select->new($parent)->can_read(5);
+        my $byte = '';
+        ok($readable && defined(recv($parent, $byte, 1, MSG_PEEK)) && length($byte),
+            'initial worker snapshot available but unread');
+        close $parent;
+    }
+    my $end = time + 8;
+    $loop->run_for(0.05) while !$exit && time < $end;
+    unless ($exit) {
+        $process->signal(SIGKILL) if $process->is_running;
+        $loop->run_for(0.1);
+        BAIL_OUT("worker did not stop after $mode disconnect");
+    }
+    close $parent if $mode eq 'broken_write';
+    is($exit->[0], 0, "$mode worker exits normally");
+    ok(!$exit->[1], "$mode worker not killed by signal");
+    seek $worker_log, 0, 0;
+    my $output = do { local $/; <$worker_log> };
+    is($output // '', '', "$mode worker has no IPC warning");
+}
 $wm->close;
 done_testing;

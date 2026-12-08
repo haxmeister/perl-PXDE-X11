@@ -18,7 +18,7 @@ jobs:
       - name: Install pinned development dependencies
         run: |
           git clone https://github.com/haxmeister/perl-linux-event.git /tmp/linux-event
-          git -C /tmp/linux-event checkout 2d729e0e1032c2267a2a55ed15a1a71d3e5a8dd8
+          git -C /tmp/linux-event checkout 2d93428bab4bc625ec40a1d8e48a3c83002b0521
           (cd /tmp/linux-event && perl Makefile.PL && make && make install)
           git clone https://github.com/haxmeister/perl-PXDE-XCB.git /tmp/pxde-xcb
           git -C /tmp/pxde-xcb checkout 90ebd254e19a19483e8a9113e71ff23b23b8740b

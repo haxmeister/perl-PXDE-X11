@@ -1,6 +1,6 @@
 package PXDE::X11::Client;
 use v5.36;
-use Linux::Event 0.120;
+use Linux::Event 0.122;
 use Linux::Event::Kernel::Process;
 use Linux::Event::Kernel::Timer;
 use PXDE::X11::IPC;
@@ -9,7 +9,7 @@ use POSIX qw(SIGKILL);
 use Scalar::Util qw(weaken looks_like_number);
 use File::Spec;
 use Storable qw(dclone);
-our $VERSION = '0.004';
+our $VERSION = '0.005';
 
 sub new ($class, %args) {
     my $loop = delete $args{loop} // die "loop is required\n";
@@ -264,7 +264,10 @@ Observe snapshots for actual desktop changes.
 
 =head2 close
 
-Close IPC and request graceful worker shutdown. A worker that does not
+Close IPC and request graceful worker shutdown. A peer disconnect can
+produce a socket reset rather than EOF if replies are still unread.
+The worker treats both as a normal end to its private connection.
+A worker that does not
 exit within one second is killed. Pending requests get unknown results.
 Continue driving the loop until on_exit/is_reaped; do not reap the child
 yourself. Close is idempotent and does not block on the child. Destructor

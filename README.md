@@ -5,7 +5,7 @@ uses the existing window manager, such as XFWM4. It is not a window manager.
 
 ## Install
 
-Requires Linux, Perl 5.36 or newer, Linux::Event 0.120 and PXDE::XCB 0.001.
+Requires Linux, Perl 5.36 or newer, Linux::Event 0.122 and PXDE::XCB 0.001.
 Install those modules first. If the required releases are not on CPAN yet,
 use their GitHub main branches. Then build and install:
 
@@ -53,7 +53,9 @@ errors or an unknown outcome; later snapshots show actual changes.
 Workspace numbers start at zero.
 
 Closing the client does not wait for the worker. Keep running the loop
-until on_exit fires. If the worker fails, its cache is cleared. Create a
+until on_exit fires. Closing with unread replies may reset the socket.
+The worker treats this as a normal disconnect, just like EOF.
+If the worker fails, its cache is cleared. Create a
 new client after exit to reconnect. Requests are never replayed automatically.
 
 ## Application icons

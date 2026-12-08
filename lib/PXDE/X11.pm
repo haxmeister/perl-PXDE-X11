@@ -1,13 +1,13 @@
 package PXDE::X11;
 use v5.36;
-use Linux::Event 0.120;
+use Linux::Event 0.122;
 use PXDE::XCB 0.001 qw(PROPERTY_CHANGE STRUCTURE_NOTIFY);
 use Encode qw(decode FB_DEFAULT);
 use Scalar::Util qw(weaken);
 use Storable qw(dclone);
 use JSON::PP ();
 use MIME::Base64 qw(encode_base64);
-our $VERSION = '0.004';
+our $VERSION = '0.005';
 
 my @root_keys = qw(_NET_CLIENT_LIST _NET_ACTIVE_WINDOW _NET_NUMBER_OF_DESKTOPS
     _NET_CURRENT_DESKTOP _NET_DESKTOP_NAMES);

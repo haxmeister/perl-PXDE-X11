@@ -1,3 +1,10 @@
+0.005  2026-12-07
+    - Treat ECONNRESET and EPIPE from the private worker IPC socket as
+      peer departure, including when the client closes with unread data.
+    - Keep other IPC errors and X11 errors visible.
+    - Require Linux::Event 0.122 for safe socket writes.
+    - Test real worker exit and stderr after unread data and broken writes.
+
 0.004  2026-12-06
     - Include the MIT license in both public modules' POD.
     - Advertise public modules in distribution metadata.
